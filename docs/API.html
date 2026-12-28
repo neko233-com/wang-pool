@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>wang-pool API</title></head><body><h1>wang-pool API / 接口</h1>
+<article id="Pool.Acquire"><h2><code>pub fn Acquire(fallback: string) -&gt; string</code></h2><p lang="en">Raw FIFO string acquisition; not generation checked.</p><p lang="zh">原始字符串 FIFO 获取，不校验代际。</p></article>
+<article id="Pool.Release"><h2><code>pub fn Release(item: string) -&gt; void</code></h2><p lang="en">Release one raw string accounting slot, not object identity.</p><p lang="zh">释放原始字符串计数槽，不校验对象身份。</p></article>
+<article id="Pool.IdleCount"><h2><code>pub fn IdleCount() -&gt; int64</code></h2><p lang="en">Count idle values.</p><p lang="zh">统计空闲值数。</p></article>
+<article id="Pool.LeasedCount"><h2><code>pub fn LeasedCount() -&gt; int64</code></h2><p lang="en">Count raw outstanding acquisitions.</p><p lang="zh">统计原始未归还数。</p></article>
+<article id="Pool.Total"><h2><code>pub fn Total() -&gt; int64</code></h2><p lang="en">Count raw idle and leased slots.</p><p lang="zh">统计原始空闲及租用槽。</p></article>
+<article id="IntPool.Acquire"><h2><code>pub fn Acquire(fallback: int64) -&gt; int64</code></h2><p lang="en">Raw FIFO int64 acquisition; not generation checked.</p><p lang="zh">原始 int64 FIFO 获取，不校验代际。</p></article>
+<article id="IntPool.Release"><h2><code>pub fn Release(item: int64) -&gt; void</code></h2><p lang="en">Release one raw integer accounting slot, not object identity.</p><p lang="zh">释放原始整数计数槽，不校验对象身份。</p></article>
+<article id="IntPool.IdleCount"><h2><code>pub fn IdleCount() -&gt; int64</code></h2><p lang="en">Count idle values.</p><p lang="zh">统计空闲值数。</p></article>
+<article id="IntPool.LeasedCount"><h2><code>pub fn LeasedCount() -&gt; int64</code></h2><p lang="en">Count raw outstanding acquisitions.</p><p lang="zh">统计原始未归还数。</p></article>
+<article id="IntPool.Total"><h2><code>pub fn Total() -&gt; int64</code></h2><p lang="en">Count raw idle and leased slots.</p><p lang="zh">统计原始空闲及租用槽。</p></article>
+<article id="IdPool.AcquireId"><h2><code>pub fn AcquireId() -&gt; int64</code></h2><p lang="en">Acquire raw FIFO ID; zero on exhaustion, not ABA-safe.</p><p lang="zh">原始 FIFO ID 获取，耗尽返回零，不能防止 ABA。</p></article>
+<article id="IdPool.ReleaseId"><h2><code>pub fn ReleaseId(id: int64) -&gt; bool</code></h2><p lang="en">Reject duplicate idle raw IDs; stale reissued IDs are indistinguishable.</p><p lang="zh">拒绝重复空闲 ID，仍无法识别已复用的旧 ID。</p></article>
+<article id="IdPool.IdleIds"><h2><code>pub fn IdleIds() -&gt; int64</code></h2><p lang="en">Count raw reusable IDs.</p><p lang="zh">统计原始可复用 ID。</p></article>
+<article id="LeaseIdPool.AcquireLease"><h2><code>pub fn AcquireLease() -&gt; IdLease</code></h2><p lang="en">Acquire a generation-checked ID or return a refusal without mutation.</p><p lang="zh">获取带代际标识的 ID，失败不修改池。</p></article>
+<article id="LeaseIdPool.IsActive"><h2><code>pub fn IsActive(lease: IdLease) -&gt; bool</code></h2><p lang="en">Check pool namespace and current generation identity.</p><p lang="zh">校验池命名空间和当前代际标识。</p></article>
+<article id="LeaseIdPool.ReleaseLease"><h2><code>pub fn ReleaseLease(lease: IdLease) -&gt; bool</code></h2><p lang="en">Release exactly one currently active lease; reject stale and foreign tokens.</p><p lang="zh">释放当前有效租约，拒绝过期及其他池令牌。</p></article>
+<article id="LeaseIdPool.ActiveCount"><h2><code>pub fn ActiveCount() -&gt; int64</code></h2><p lang="en">Count active leases.</p><p lang="zh">统计有效租约数。</p></article>
+<article id="LeaseIdPool.IdleCount"><h2><code>pub fn IdleCount() -&gt; int64</code></h2><p lang="en">Count reusable allocated IDs, excluding never allocated slots.</p><p lang="zh">统计可复用的已分配 ID，不含未分配槽位。</p></article>
+<article id="LeaseIdPool.AllocatedCount"><h2><code>pub fn AllocatedCount() -&gt; int64</code></h2><p lang="en">Count IDs created during this pool lifetime.</p><p lang="zh">统计当前池生命周期已创建的 ID。</p></article>
+<article id="NewLeaseIdPool"><h2><code>pub fn NewLeaseIdPool(poolKey: string, capacity: int32) -&gt; LeaseIdPool</code></h2><p lang="en">Create a bounded single-owner lease pool with a caller-unique lifetime key.</p><p lang="zh">使用调用方唯一生命周期键创建有界单所有者租约池。</p></article>
+</body></html>

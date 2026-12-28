@@ -8,6 +8,7 @@ pub class Pool {
     Acquired: int64;
     Released: int64;
 
+    // @api Raw FIFO string acquisition; not generation checked. | 原始字符串 FIFO 获取，不校验代际。
     pub fn Acquire(fallback: string) -> string {
         if (self.Idle.Len() > 0) {
             let item: string = self.Idle.Remove(0);
@@ -21,6 +22,7 @@ pub class Pool {
         return fallback;
     }
 
+    // @api Release one raw string accounting slot, not object identity. | 释放原始字符串计数槽，不校验对象身份。
     pub fn Release(item: string) -> void {
         if (self.Leased <= 0) { return; }
         self.Leased -= 1;
@@ -28,8 +30,11 @@ pub class Pool {
         self.Idle.Push(item);
     }
 
+    // @api Count idle values. | 统计空闲值数。
     pub fn IdleCount() -> int64 { return self.Idle.Len(); }
+    // @api Count raw outstanding acquisitions. | 统计原始未归还数。
     pub fn LeasedCount() -> int64 { return self.Leased; }
+    // @api Count raw idle and leased slots. | 统计原始空闲及租用槽。
     pub fn Total() -> int64 { return self.Idle.Len() + self.Leased; }
 }
 
@@ -40,6 +45,7 @@ pub class IntPool {
     Acquired: int64;
     Released: int64;
 
+    // @api Raw FIFO int64 acquisition; not generation checked. | 原始 int64 FIFO 获取，不校验代际。
     pub fn Acquire(fallback: int64) -> int64 {
         if (self.Idle.Len() > 0) {
             let item: int64 = self.Idle.Remove(0);
@@ -53,6 +59,7 @@ pub class IntPool {
         return fallback;
     }
 
+    // @api Release one raw integer accounting slot, not object identity. | 释放原始整数计数槽，不校验对象身份。
     pub fn Release(item: int64) -> void {
         if (self.Leased <= 0) { return; }
         self.Leased -= 1;
@@ -60,8 +67,11 @@ pub class IntPool {
         self.Idle.Push(item);
     }
 
+    // @api Count idle values. | 统计空闲值数。
     pub fn IdleCount() -> int64 { return self.Idle.Len(); }
+    // @api Count raw outstanding acquisitions. | 统计原始未归还数。
     pub fn LeasedCount() -> int64 { return self.Leased; }
+    // @api Count raw idle and leased slots. | 统计原始空闲及租用槽。
     pub fn Total() -> int64 { return self.Idle.Len() + self.Leased; }
 }
 
@@ -71,21 +81,99 @@ pub class IdPool {
     Leased: int64;
     HighWater: int64;
 
+    // @api Acquire raw FIFO ID; zero on exhaustion, not ABA-safe. | 原始 FIFO ID 获取，耗尽返回零，不能防止 ABA。
     pub fn AcquireId() -> int64 {
+        if (self.Leased < 0 || self.Leased == 9223372036854775807) { return 0; }
+        if (self.Free.Len() > 0) { self.Leased += 1; return self.Free.Remove(0); }
+        if (self.Next <= 0 || self.Next == 9223372036854775807) { return 0; }
         self.Leased += 1;
-        if (self.Free.Len() > 0) { return self.Free.Remove(0); }
-        let id: int64 = self.Next;
+        var id: int64 = self.Next;
         self.Next += 1;
         if (id > self.HighWater) { self.HighWater = id; }
         return id;
     }
 
-    pub fn ReleaseId(id: int64) -> void {
-        if (id <= 0 || id >= self.Next) { return; }
-        if (self.Leased <= 0) { return; }
+    // @api Reject duplicate idle raw IDs; stale reissued IDs are indistinguishable. | 拒绝重复空闲 ID，仍无法识别已复用的旧 ID。
+    pub fn ReleaseId(id: int64) -> bool {
+        if (id <= 0 || id >= self.Next || id > self.HighWater || self.Leased <= 0 || self.Free.Contains(id)) { return false; }
         self.Leased -= 1;
         self.Free.Push(id);
+        return true;
     }
 
+    // @api Count raw reusable IDs. | 统计原始可复用 ID。
     pub fn IdleIds() -> int64 { return self.Free.Len(); }
+}
+
+// Generation-checked ID pool. Resource slots can be stored directly by Id;
+// stale completions must present the lease token, not just the integer Id.
+// Single-owner primitive; synchronize access in the caller (actor or mutex).
+pub class IdLease {
+    readonly Ok: bool;
+    readonly PoolKey: string;
+    readonly Id: int64;
+    readonly Generation: int64;
+    readonly Error: string;
+}
+
+pub class LeaseIdPool {
+    readonly Ok: bool;
+    readonly PoolKey: string;
+    readonly Capacity: int32;
+    Free: List<int64>;
+    Active: Map<int64, int64>;
+    NextId: int64;
+    NextGeneration: int64;
+
+    // @api Acquire a generation-checked ID or return a refusal without mutation. | 获取带代际标识的 ID，失败不修改池。
+    pub fn AcquireLease() -> IdLease {
+        if (!self.Ok) { return BadLease("invalid_pool"); }
+        if (self.Active.Len() >= self.Capacity) { return BadLease("full"); }
+        if (self.NextGeneration == 9223372036854775807) { return BadLease("generation_exhausted"); }
+        var id: int64 = 0;
+        if (self.Free.Len() > 0) { id = self.Free.Pop(); }
+        else {
+            if (self.NextId > self.Capacity) { return BadLease("full"); }
+            id = self.NextId;
+            self.NextId += 1;
+        }
+        self.NextGeneration += 1;
+        self.Active.Set(id, self.NextGeneration);
+        return new IdLease { Ok: true, PoolKey: self.PoolKey, Id: id, Generation: self.NextGeneration, Error: "" };
+    }
+
+    // @api Check pool namespace and current generation identity. | 校验池命名空间和当前代际标识。
+    pub fn IsActive(lease: IdLease) -> bool {
+        return self.Ok && lease.Ok && lease.PoolKey == self.PoolKey && lease.Id > 0 && lease.Generation > 0 && self.Active.Has(lease.Id) && self.Active.Get(lease.Id) == lease.Generation;
+    }
+
+    // @api Release exactly one currently active lease; reject stale and foreign tokens. | 释放当前有效租约，拒绝过期及其他池令牌。
+    pub fn ReleaseLease(lease: IdLease) -> bool {
+        if (!self.IsActive(lease)) { return false; }
+        self.Active.Remove(lease.Id);
+        self.Free.Push(lease.Id);
+        return true;
+    }
+
+    // @api Count active leases. | 统计有效租约数。
+    pub fn ActiveCount() -> int64 { return self.Active.Len(); }
+    // @api Count reusable allocated IDs, excluding never allocated slots. | 统计可复用的已分配 ID，不含未分配槽位。
+    pub fn IdleCount() -> int64 { return self.Free.Len(); }
+    // @api Count IDs created during this pool lifetime. | 统计当前池生命周期已创建的 ID。
+    pub fn AllocatedCount() -> int64 { return self.NextId - 1; }
+}
+
+fn BadLease(code: string) -> IdLease {
+    return new IdLease { Ok: false, PoolKey: "", Id: 0, Generation: 0, Error: code };
+}
+
+// PoolKey must be unique among all live or previously exposed pool lifetimes.
+// The caller supplies that identity; this library does not use global state.
+// Allocates active map/idle stack lazily and never creates more than capacity IDs.
+// @api Create a bounded single-owner lease pool with a caller-unique lifetime key. | 使用调用方唯一生命周期键创建有界单所有者租约池。
+pub fn NewLeaseIdPool(poolKey: string, capacity: int32) -> LeaseIdPool {
+    var free: List<int64> = List.New();
+    var active: Map<int64, int64> = Map.New();
+    var valid = poolKey.Len() > 0 && poolKey.AsBytes().Len() <= 128 && capacity > 0 && capacity <= 1048576;
+    return new LeaseIdPool { Ok: valid, PoolKey: poolKey, Capacity: capacity, Free: free, Active: active, NextId: 1, NextGeneration: 0 };
 }

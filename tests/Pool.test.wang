@@ -51,3 +51,89 @@ fn id_pool_sequential_and_reuse() {
     p.ReleaseId(999);
     AssertEq(p.IdleIds(), 0);
 }
+
+@Test
+fn RawIdReleaseCannotDuplicateFreeId() {
+    var pool = new pool.IdPool { Free: List.New(), Next: 1, Leased: 0, HighWater: 0 };
+    var first = pool.AcquireId();
+    var second = pool.AcquireId();
+    pool.ReleaseId(first);
+    pool.ReleaseId(first);
+    AssertEq(pool.Leased, 1);
+    AssertEq(pool.IdleIds(), 1);
+    AssertEq(pool.AcquireId(), first);
+    Assert(pool.AcquireId() != second);
+}
+
+@Test
+fn GenerationCheckedLeaseRefusesStaleAndForeignRelease() {
+    var first = pool.NewLeaseIdPool("connection-pool-epoch-1", 2);
+    var second = pool.NewLeaseIdPool("connection-pool-epoch-2", 2);
+    Assert(first.Ok && second.Ok);
+    var one = first.AcquireLease();
+    var two = first.AcquireLease();
+    var foreign = second.AcquireLease();
+    Assert(one.Ok && two.Ok && foreign.Ok);
+    AssertEq(one.Id, foreign.Id);
+    AssertEq(one.Generation, foreign.Generation);
+    Assert(!first.ReleaseLease(foreign));
+    Assert(first.IsActive(one));
+    AssertEq(first.AcquireLease().Error, "full");
+    Assert(first.ReleaseLease(one));
+    Assert(!first.ReleaseLease(one));
+    var recycled = first.AcquireLease();
+    AssertEq(recycled.Id, one.Id);
+    Assert(recycled.Generation > one.Generation);
+    Assert(!first.IsActive(one));
+    Assert(!first.ReleaseLease(one));
+    Assert(first.IsActive(recycled) && first.IsActive(two));
+    AssertEq(first.ActiveCount(), 2);
+    AssertEq(first.AllocatedCount(), 2);
+    Assert(first.ReleaseLease(two));
+    Assert(first.ReleaseLease(recycled));
+    AssertEq(first.IdleCount(), 2);
+    AssertEq(first.ActiveCount(), 0);
+    AssertEq(second.ActiveCount(), 1);
+}
+
+@Test
+fn BoundedIdsAndGenerationExhaustion() {
+    Assert(!pool.NewLeaseIdPool("", 1).Ok);
+    Assert(!pool.NewLeaseIdPool("bad", 0).Ok);
+    Assert(!pool.NewLeaseIdPool("bad", 1048577).Ok);
+    var ids = pool.NewLeaseIdPool("epoch", 1);
+    // Inject the last generation boundary; external callers must not mutate
+    // internal fields in normal use.
+    ids.NextGeneration = 9223372036854775806;
+    var last = ids.AcquireLease();
+    Assert(last.Ok && last.Generation == 9223372036854775807);
+    Assert(ids.ReleaseLease(last));
+    AssertEq(ids.AcquireLease().Error, "generation_exhausted");
+    AssertEq(ids.ActiveCount(), 0);
+    AssertEq(ids.IdleCount(), 1);
+    AssertEq(ids.AllocatedCount(), 1);
+}
+
+@Test
+fn RepeatedReuseMaintainsCapacityAndGeneration() {
+    var p = pool.NewLeaseIdPool("loopback-epoch", 3);
+    var previous = p.AcquireLease();
+    Assert(previous.Ok);
+    var i: int32 = 0;
+    while (i < 128) {
+        Assert(p.ReleaseLease(previous));
+        var next = p.AcquireLease();
+        Assert(next.Ok && next.Id == previous.Id && next.Generation == previous.Generation + 1);
+        Assert(!p.ReleaseLease(previous));
+        AssertEq(p.ActiveCount(), 1);
+        AssertEq(p.IdleCount(), 0);
+        previous = next;
+        i += 1;
+    }
+    Assert(p.ReleaseLease(previous));
+    AssertEq(p.AllocatedCount(), 1);
+    AssertEq(p.IdleCount(), 1);
+    var raw = new pool.IdPool { Free: List.New(), Next: 9223372036854775807, Leased: 0, HighWater: 0 };
+    AssertEq(raw.AcquireId(), 0);
+    AssertEq(raw.Leased, 0);
+}
