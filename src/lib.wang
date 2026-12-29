@@ -11,7 +11,7 @@ pub class Pool {
     // @api Raw FIFO string acquisition; not generation checked. | 原始字符串 FIFO 获取，不校验代际。
     pub fn Acquire(fallback: string) -> string {
         if (self.Idle.Len() > 0) {
-            let item: string = self.Idle.Remove(0);
+            const item: string = self.Idle.Remove(0);
             self.Leased += 1;
             self.Acquired += 1;
             return item;
@@ -48,7 +48,7 @@ pub class IntPool {
     // @api Raw FIFO int64 acquisition; not generation checked. | 原始 int64 FIFO 获取，不校验代际。
     pub fn Acquire(fallback: int64) -> int64 {
         if (self.Idle.Len() > 0) {
-            let item: int64 = self.Idle.Remove(0);
+            const item: int64 = self.Idle.Remove(0);
             self.Leased += 1;
             self.Acquired += 1;
             return item;
